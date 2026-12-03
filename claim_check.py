@@ -454,11 +454,66 @@ def marker_regex(claim_id):
     )
 
 
+# A number: digits, optionally grouped as 1,284 / 1 284 / 1_284 (one separator, then
+# exactly three digits), optionally followed by a decimal part. A separator that is not
+# followed by three digits ends the number, so "2026, 108" is two numbers. European
+# style 1.234,5 is not supported. Left lookbehinds stop a match from starting on the
+# unsigned tail of a signed value (1,-2) or inside a grouped/unsupported token
+# (1,2345 / 1_2345 / 1,,234, where a run of separators never starts a number); the end guard stops a prefix of such a token certifying a
+# different value. Grouping is only legal before the decimal point, so a space/NBSP
+# three-digit continuation check applies only to the integer form ("1 2345" rejected,
+# "109 44" allowed as two numbers). A number straight after an ellipsis ("Retry...109")
+# is its own number, not a decimal tail. Once a decimal part is complete ("0.6 123"), a
+# following whitespace-delimited number is a neighbour, not a group. When the pattern
+# itself puts a digit/sign/separator immediately before or after {value}, the matching
+# side's guards are omitted so explicit literals like "Python 3.{value}" or
+# "Version {value}.0" still match.
+_INT_CORE = r"(?:\d{1,3}(?:[,_ \u00a0]\d{3})+|\d+)"
+# After the integer: take a decimal, or (when grouping is still legal) reject a
+# three-digit space/NBSP group start. `(?![ \u00a0]\d{3})` is zero-width, so a bare
+# integer with no such neighbour still matches. Four or more digits in a row cannot be a
+# legal first group ("1235 678": 1235 is complete), so `(?<=\d{4})` lets a neighbour follow.
+_AFTER_INT = r"(?:\.\d+|(?<=\d{4})|(?![ \u00a0]\d{3}))"
+_AFTER_INT_EXEMPT = r"(?:\.\d+)?"  # pattern tail already consumes space+3digits
+# Pattern head ends with a character the left lookbehinds would inspect.
+_VALUE_LEFT_EXEMPT = re.compile(r"[\d+\-.,_]$")
+
+
+def _value_group(after_int):
+    """Capture group for {value}; `after_int` is _AFTER_INT or _AFTER_INT_EXEMPT."""
+    return (
+        r"(?:(?<![\d.])|(?<=\.\.))("
+        r"[-+]" + _INT_CORE + after_int
+        + r"|"
+        r"(?<!\d[,._])(?<!\d[,_]{2})(?<![+\-])" + _INT_CORE + after_int
+        + r")"
+    )
+
+
+def _value_end_guard(tail):
+    """Reject unfinished number tokens; skip clauses the literal tail consumes."""
+    parts = []
+    if not (tail and tail[0].isdigit()):
+        parts.append(r"(?!\d)")
+    if not re.match(r"\.\d", tail or ""):
+        parts.append(r"(?!\.\d)")
+    if not re.match(r"[,_]\d", tail or ""):
+        parts.append(r"(?![,_]\d)")
+    return "".join(parts)
+
+
 def pattern_regex(pattern):
     if "{value}" not in pattern:
         raise ConfigError("pattern %r must contain {value}" % pattern)
     head, _, tail = pattern.partition("{value}")
-    return re.compile(re.escape(head) + r"([-+]?[\d][\d,_.  ]*\d|[-+]?\d)" + re.escape(tail))
+    after_int = (
+        _AFTER_INT_EXEMPT if re.match(r"[ \u00a0]\d{3}", tail or "") else _AFTER_INT
+    )
+    if head and _VALUE_LEFT_EXEMPT.search(head):
+        value = r"([-+]?" + _INT_CORE + after_int + r")"
+    else:
+        value = _value_group(after_int)
+    return re.compile(re.escape(head) + value + _value_end_guard(tail) + re.escape(tail))
 
 
 def line_of(body, offset):

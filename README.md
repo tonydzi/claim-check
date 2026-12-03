@@ -194,6 +194,8 @@ One rule worth knowing before you write a pattern, and [claim_check.py](claim_ch
 are three copies of one claim — they must all agree with the source, and `--fix` sets all
 three. If two sentences share a skeleton but mean different numbers, make the patterns more specific or give each its own marker, the way [examples/claims.yml](examples/claims.yml) does.
 
+In pattern mode `{value}` is one number: digits, optionally grouped (`1,284`, `1 284`, `1_284`: one separator, then exactly three digits) and optionally followed by a decimal part (`.5`). A separator that is not followed by three digits ends the number, so in `2026, 108 checks` the value is `108`. European style `1.234,5` is not recognised.
+
 ## Sources
 
 Exactly one per claim:
@@ -292,7 +294,7 @@ unbacked_ignore:
 ```bash
 git clone https://github.com/tonydzi/claim-check
 cd claim-check
-python3 selftest.py                                  # 111 checks, every one broken by a mutant first
+python3 selftest.py                                  # 137 checks, every one broken by a mutant first
 python3 claim_check.py --config examples/claims.yml  # the worked example
 ```
 

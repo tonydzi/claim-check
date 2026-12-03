@@ -325,6 +325,195 @@ with repo(base_files(doc=drifted)) as root:
     code, out, report = run(root)
     check("--fix leaves the repo green", code == 0, out)
 
+# Issue #3: {value} used to swallow a number standing right before the claimed one.
+NEIGHBOUR_CONFIG = """
+claims:
+  - id: checks
+    doc: README.md
+    value: 108
+    pattern: "{value} checks"
+  - id: tests
+    doc: README.md
+    value: 44
+    pattern: "{value} tests"
+  - id: rows
+    doc: README.md
+    value: 1284
+    pattern: "{value} rows"
+"""
+NEIGHBOUR_DOC = ("Released in 2026, 108 checks pass.\n"
+                 "Python 3.12, 44 tests run.\n"
+                 "Seen 7 1,284 rows.\n")
+with repo({"README.md": NEIGHBOUR_DOC, "c.yml": NEIGHBOUR_CONFIG}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a number before ', ' is not part of the value",
+          status_of(report, "checks") == cc.OK, out)
+    check("a version number before ', ' is not part of the value",
+          status_of(report, "tests") == cc.OK, out)
+    check("a number before a space is not part of the value",
+          status_of(report, "rows") == cc.OK, out)
+    check("neighbouring numbers: exit 0", code == 0, out)
+
+with repo({"README.md": "Released in 2026, 100 checks pass.\nSeen 1 284 rows and 1_284 rows.\n",
+           "c.yml": NEIGHBOUR_CONFIG.split("  - id: tests")[0]}) as root:
+    code, out, report = run(root, config="c.yml", fix=True)
+    with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
+        fixed = fh.read()
+    check("--fix leaves the neighbouring number alone",
+          fixed.startswith("Released in 2026, 108 checks pass.\n"), fixed)
+
+with repo({"README.md": "Total 1,284 rows, 1 284 rows, 1_284 rows, 1,284.50 rows.\n",
+           "c.yml": NEIGHBOUR_CONFIG.split("  - id: checks")[0] +
+                    "  - id: rows\n    doc: README.md\n    value: 1284.5\n"
+                    "    pattern: \"{value} rows.\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a grouped number with decimals still matches", status_of(report, "rows") == cc.OK, out)
+
+# A token the grammar does not support must not match by its tail ("1,2345" -> 2345).
+with repo({"README.md": "Total 1,2345 checks, then 1.234,5 rows.\n",
+           "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 2345\n"
+                    "    pattern: \"{value} checks\"\n  - id: rows\n    doc: README.md\n"
+                    "    value: 5\n    pattern: \"{value} rows\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("an ungrouped tail of 1,2345 is not accepted as 2345",
+          status_of(report, "checks") != cc.OK, out)
+    check("the tail of 1.234,5 is not accepted as 5", status_of(report, "rows") != cc.OK, out)
+
+# Codex P2 on the neighbour-number PR: signed values, end boundary, underscore
+# tails, and patterns that put a numeric prefix before {value}.
+with repo({"README.md": "Readings: 1,-2 mV\n",
+           "c.yml": "claims:\n  - id: mv\n    doc: README.md\n    value: -2\n"
+                    "    pattern: \"{value} mV\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a comma before a signed value still captures the sign",
+          status_of(report, "mv") == cc.OK and code == 0, out)
+
+with repo({"README.md": "Readings: 1,-9 mV\n",
+           "c.yml": "claims:\n  - id: mv\n    doc: README.md\n    value: -2\n"
+                    "    pattern: \"{value} mV\"\n"}) as root:
+    code, out, report = run(root, config="c.yml", fix=True)
+    with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
+        fixed = fh.read()
+    check("--fix rewrites a signed neighbour without a double sign",
+          fixed == "Readings: 1,-2 mV\n", fixed)
+
+with repo({"README.md": "Total 1,2345\n",
+           "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 1234\n"
+                    "    pattern: \"Total {value}\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a pattern ending at {value} does not accept a 1,2345 prefix",
+          status_of(report, "checks") != cc.OK, out)
+
+with repo({"README.md": "Total 1.234,5\n",
+           "c.yml": "claims:\n  - id: rows\n    doc: README.md\n    value: 1.234\n"
+                    "    pattern: \"Total {value}\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a pattern ending at {value} does not accept a 1.234,5 prefix",
+          status_of(report, "rows") != cc.OK, out)
+
+with repo({"README.md": "Total 1_2345 checks\n",
+           "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 2345\n"
+                    "    pattern: \"{value} checks\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("an underscore-grouped tail of 1_2345 is not accepted as 2345",
+          status_of(report, "checks") != cc.OK, out)
+
+# Codex P2: repeated grouping separators must not let the search restart on the last group.
+for text, sep in (("Total 1,,234 checks\n", "1,,234"), ("Total 1__234 checks\n", "1__234")):
+    with repo({"README.md": text,
+               "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 234\n"
+                        "    pattern: \"{value} checks\"\n"}) as root:
+        code, out, report = run(root, config="c.yml")
+        check("a doubled separator in %s is not accepted as 234" % sep,
+              status_of(report, "checks") != cc.OK, out)
+
+with repo({"README.md": "Total 1,,234 checks\n",
+           "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 1234\n"
+                    "    pattern: \"{value} checks\"\n"}) as root:
+    code, out, report = run(root, config="c.yml", fix=True)
+    check("a doubled separator is not rewritten to 1,,1234",
+          "1,,1234" not in open(os.path.join(root, "README.md"), encoding="utf-8").read(), out)
+
+# Codex P2: a Markdown bold opener (`__109 tests__`) is not a grouping separator, so a stale
+# bold copy must still be found and reported as drift.
+with repo({"README.md": "First: 108 tests\n__109 tests__\n",
+           "c.yml": "claims:\n  - id: tests\n    doc: README.md\n    value: 108\n"
+                    "    pattern: \"{value} tests\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a stale __bold__ number is still reported as drift",
+          status_of(report, "tests") != cc.OK, out)
+
+# Codex P2: an ungrouped four-digit integer is complete, so a number after it is a neighbour.
+with repo({"README.md": "Count: 1234\nCount: 1235 678 tests\n",
+           "c.yml": "claims:\n  - id: count\n    doc: README.md\n    value: 1234\n"
+                    "    pattern: \"Count: {value}\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a stale later copy after a four-digit integer still drifts",
+          status_of(report, "count") != cc.OK and code != 0, out)
+
+with repo({"README.md": "Seen 1234 567 rows.\n",
+           "c.yml": "claims:\n  - id: rows\n    doc: README.md\n    value: 1234\n"
+                    "    pattern: \"Seen {value} 567 rows\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a pattern that spells the neighbour after a four-digit integer matches",
+          status_of(report, "rows") == cc.OK, out)
+
+# Codex P2: a number straight after an ellipsis is its own occurrence, not a decimal tail.
+with repo({"README.md": "First run: 108 checks\nRetry...109 checks\n",
+           "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 108\n"
+                    "    pattern: \"{value} checks\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a stale copy after an ellipsis still drifts",
+          status_of(report, "checks") != cc.OK and code != 0, out)
+
+with repo({"README.md": "Total 1.109 checks and .109 checks\n",
+           "c.yml": "claims:\n  - id: checks\n    doc: README.md\n    value: 109\n"
+                    "    pattern: \"{value} checks\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("the tail of a decimal after a single dot is still not a value",
+          status_of(report, "checks") != cc.OK, out)
+
+with repo({"README.md": "Seen 12 345 rows.\n",
+           "c.yml": "claims:\n  - id: rows\n    doc: README.md\n    value: 12\n"
+                    "    pattern: \"Seen {value} rows\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a grouped three-digit continuation after a short integer is still not a neighbour",
+          status_of(report, "rows") != cc.OK, out)
+
+with repo({"README.md": "Requires Python 3.12+\n",
+           "c.yml": "claims:\n  - id: minor\n    doc: README.md\n    value: 12\n"
+                    "    pattern: \"Requires Python 3.{value}+\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("an explicit numeric prefix before {value} still matches",
+          status_of(report, "minor") == cc.OK and code == 0, out)
+
+# Whitespace after a completed value starts a separate number, so a later stale
+# copy is still validated (not silently dropped because "109 44" failed the end
+# guard). An explicit numeric suffix in the pattern must likewise be exempt.
+with repo({"README.md": "Count: 108\nCount: 109 44 tests\n",
+           "c.yml": "claims:\n  - id: count\n    doc: README.md\n    value: 108\n"
+                    "    pattern: \"Count: {value}\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a separate number after whitespace still validates later copies",
+          status_of(report, "count") == cc.DRIFT and code == 1, out)
+
+# Grouping only applies before the decimal point, so "0.6 123" must still capture
+# 0.6 (and the stale second copy must drift) — not be dropped by the space+3digit
+# guard that protects integer forms like "1 2345".
+with repo({"README.md": "Rate: 0.5\nRate: 0.6 123 tests\n",
+           "c.yml": "claims:\n  - id: rate\n    doc: README.md\n    value: 0.5\n"
+                    "    pattern: \"Rate: {value}\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("a following number after a completed decimal still validates later copies",
+          status_of(report, "rate") == cc.DRIFT and code == 1, out)
+
+with repo({"README.md": "Version 3.0\n",
+           "c.yml": "claims:\n  - id: major\n    doc: README.md\n    value: 3\n"
+                    "    pattern: \"Version {value}.0\"\n"}) as root:
+    code, out, report = run(root, config="c.yml")
+    check("an explicit numeric suffix after {value} still matches",
+          status_of(report, "major") == cc.OK and code == 0, out)
+
 TWICE = ("A: <!--claim:total-->12,345<!--/claim-->\n"
          "B: <!--claim:total-->12,000<!--/claim-->\n\nThe rate is 62.0% today.\n")
 with repo(base_files(doc=TWICE)) as root:
