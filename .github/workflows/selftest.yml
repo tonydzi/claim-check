@@ -7,7 +7,8 @@ on:
 
 jobs:
   selftest:
-    runs-on: ${{ matrix.os }}
+    # setup-python has no 3.8 build for ubuntu-latest (26.04), so the 3.8 floor runs on 22.04.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && matrix.python-version == '3.8') && 'ubuntu-22.04' || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
@@ -41,7 +42,7 @@ jobs:
     # claim_check.py in place, `pip install claim-check` runs a console script.
     # Nothing above exercises that path, so it gets its own job on the declared
     # floor (3.8) and on current Python.
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.python-version == '3.8' && 'ubuntu-22.04' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -75,7 +76,7 @@ jobs:
           python -m venv /tmp/sdistenv
           /tmp/sdistenv/bin/pip install dist/*.tar.gz
           module_v=$(/tmp/sdistenv/bin/python -c "import claim_check; print(claim_check.__version__)")
-          meta_v=$(/tmp/sdistenv/bin/python -c "from importlib.metadata import version; print(version('claim-check'))")
+          meta_v=$(/tmp/sdistenv/bin/python -c "from importlib.metadata import version; print(version('claim-check-ci'))")
           cli_v=$(/tmp/sdistenv/bin/claim-check --version)
           echo "module=$module_v metadata=$meta_v cli=$cli_v"
           [ "$module_v" = "$meta_v" ] && [ "$meta_v" = "$cli_v" ] \
