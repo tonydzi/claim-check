@@ -61,7 +61,7 @@ echo $?
 Expected: last line like `CLAIM-CHECK: 1 claims - 1 ok - 0 drift - 0 errors -> OK`, exit code `0`. Exit `1` = DRIFT (a number is stale), exit `2` = ERROR (the check could not run). To prove the check can go red, change one bound number by hand and rerun: expect exit `1` and a DRIFT line. Without installing, from a clone: `python claim_check.py --config examples/claims.yml --no-annotations` gives `6 claims - 6 ok` and exit `0`.
 
 ### Uninstall / rollback
-- Local: `pip uninstall claim-check`.
+- Local: `pip uninstall claim-check-ci`.
 - CI: delete the `uses: tonydzi/claim-check@v1` step and `.github/claims.yml`. Remove the `<!--claim:...-->` markers from the doc (they are invisible HTML comments, harmless if left).
 - `--fix` rewrites docs in place. Run it on a clean git tree and review the diff, or `git checkout` the doc to roll back.
 
@@ -132,8 +132,9 @@ claim-check --config .github/claims.yml
 The command and the Action run the same `claim_check.py` and honour the same
 [exit-code contract](#exit-code-contract). PyYAML is optional in both, as [pyproject.toml](pyproject.toml) declares
 (`pip install "claim-check-ci[yaml]"` if your claims file needs full YAML);
-without it a small strict parser handles the file and refuses, by line number,
-anything it does not understand.
+without it a small parser handles a YAML subset: mappings, lists, and plain or quoted
+values. Flow collections (`[a, b]`, `{a: b}`), anchors, aliases and tags are not supported
+and are read as plain text, so install the `yaml` extra if your file uses them.
 
 ## Quickstart (three files)
 
@@ -354,8 +355,8 @@ before you bump the tag you depend on.
 ## Requirements
 
 Python 3.8+ on the runner. Nothing else. PyYAML is used if it happens to be installed;
-otherwise a small strict parser handles the claims file and refuses, by line number,
-anything it does not understand.
+otherwise a small parser handles a YAML subset (see [Install](#install-1)). Some unsupported
+syntax is read as plain text instead of being refused.
 
 ## When it breaks
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- README corrected: the uninstall command names the real package, `claim-check-ci`, and the built-in config parser is described as it works: some unsupported YAML is read as plain text, not refused.
 - **Pattern mode no longer swallows a neighbouring number.** `{value} users` on `2026, 108 users` used to read `2026, 108`, report a false DRIFT, and `--fix` deleted text. A value is now one number: a separator not followed by exactly three digits ends it, a run of separators never starts one, and a `**bold**` or `__bold__` number still counts. Thanks @Beehtrix (#8), who fixed #3.
 - **Workflow annotations attach to the check run.** `annotate()` printed `::error,file=...` (comma), which GitHub ignores; it now prints `::error file=...` and escapes property and message values. Thanks @Beehtrix (#7), who fixed #4.
 
