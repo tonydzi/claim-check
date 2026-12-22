@@ -133,8 +133,9 @@ The command and the Action run the same `claim_check.py` and honour the same
 [exit-code contract](#exit-code-contract). PyYAML is optional in both, as [pyproject.toml](pyproject.toml) declares
 (`pip install "claim-check-ci[yaml]"` if your claims file needs full YAML);
 without it a small parser handles a YAML subset: mappings, lists, and plain or quoted
-values. Flow collections (`[a, b]`, `{a: b}`), anchors, aliases and tags are not supported
-and are read as plain text, so install the `yaml` extra if your file uses them.
+values. Flow collections (`[a, b]`, `{a: b}`), anchors, aliases and tags are not supported.
+As a one-line value they are read as plain text without a warning; in other places the file is
+refused with an error. Install the `yaml` extra if your file uses them.
 
 ## Quickstart (three files)
 
